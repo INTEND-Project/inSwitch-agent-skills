@@ -13,7 +13,7 @@ WORKSPACE_DIR: str = os.getenv("AGENT_WORKSPACE_DIR", "/workspace")
 LOGS_DIR: str = os.getenv("AGENT_LOGS_DIR", "/logs")
 SUPERVISOR_DIR: str = os.getenv("AGENT_SUPERVISOR_DIR", "/agent/supervisor")
 
-MODEL: str = os.getenv("OPENAI_MODEL", "gpt-5-mini")
+MODEL: str = os.getenv("OPENAI_MODEL", "gpt-6.1-terra")
 
 VERBOSE_DEFAULT: bool = os.getenv("AGENT_VERBOSE", "true").lower() in {
     "1",

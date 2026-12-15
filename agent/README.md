@@ -55,7 +55,7 @@ printf "YOUR_OPENAI_API_KEY" > openai.credential
 2. (Optional) Set the model name:
 
 ```
-export OPENAI_MODEL=gpt-5-mini
+export OPENAI_MODEL=gpt-6.1-terra
 ```
 
 3. Make sure the host has the required mount points:

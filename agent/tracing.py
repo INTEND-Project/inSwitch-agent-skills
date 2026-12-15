@@ -38,6 +38,7 @@ DB_PATH = os.getenv("TRACES_DB_PATH", "/logs/traces.db")
 # Pricing per 1M tokens. Adjust to current OpenAI pricing when needed.
 # Source: https://openai.com/api/pricing/
 PRICING: Dict[str, Dict[str, float]] = {
+    "gpt-6.1-terra": {"input": 1.00, "cached_input": 0.05, "output": 5.00},
     "gpt-5-mini":    {"input": 0.25,  "cached_input": 0.025, "output": 2.00},
     "gpt-5":         {"input": 1.25,  "cached_input": 0.125, "output": 10.00},
     "gpt-4o-mini":   {"input": 0.15,  "cached_input": 0.075, "output": 0.60},
