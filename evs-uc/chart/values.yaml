@@ -1,0 +1,23 @@
+nodeName: ""
+hostRoot: /home/ubuntu/inSwitch
+
+agent:
+  image: songhui/inswitch-evs-uc
+  tag: latest
+  pullPolicy: Always
+  port: 8085
+  kubeconfig: /credentials/dell-cluster
+
+dashboard:
+  image: songhui/inswitch-dashboard
+  tag: latest
+  pullPolicy: Always
+  port: 8086
+
+openaiSecretName: evs-uc-openai
+
+service:
+  type: ClusterIP
+  dashboardNodePort:
+    enabled: false
+    port: 32324

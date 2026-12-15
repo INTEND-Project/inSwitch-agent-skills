@@ -1,0 +1,5 @@
+services:
+  agent:
+    platform: ${PLATFORM:-linux/amd64}
+  dashboard:
+    platform: ${PLATFORM:-linux/amd64}

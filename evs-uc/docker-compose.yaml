@@ -19,5 +19,7 @@ services:
     build:
       context: ../dashboard
       dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-http://localhost:8085}
     ports:
       - "8086:8086"
