@@ -37,7 +37,7 @@ K8S_MANAGER_PASSWORD = os.getenv("K8S_MANAGER_PASSWORD", "")
 # Reads need only Basic auth, so this stays empty for read-only use.
 K8S_MANAGER_ADMIN_KEY = os.getenv("K8S_MANAGER_ADMIN_KEY", "")
 
-# InSustain API (sustainability / CPU-demand scoring of deployment plans).
+# InSustain API (energy cost / CPU-demand scoring of deployment plans).
 # Two gates: HTTP Basic at the ingress, then the application's own API key,
 # sent as X-API-Key (INSUSTAIN_ADMIN_KEY).
 INSUSTAIN_URL = os.getenv("INSUSTAIN_URL", "https://insustain-backend.gate-ai.eu/")
@@ -1091,7 +1091,7 @@ def delete_instance(
 
 
 # ---------------------------------------------------------------------------
-# InSustain client: sustainability scoring of deployment plans
+# InSustain client: energy cost scoring of deployment plans
 #
 # POST {INSUSTAIN_URL}/api/ml/predict with the user intent and a list of
 # plans; answers one score per plan with the predicted CPU demand.
@@ -1167,10 +1167,8 @@ def _insustain_plan(plan: dict[str, Any], index: int) -> dict[str, Any]:
     return {"plan_id": str(plan_id), "services": services}
 
 
-def get_sustainability_scores(
-    intent: str, plans: list[dict[str, Any]]
-) -> dict[str, Any]:
-    """POST /api/ml/predict on InSustain: one sustainability score per plan.
+def get_energy_cost_scores(intent: str, plans: list[dict[str, Any]]) -> dict[str, Any]:
+    """POST /api/ml/predict on InSustain: one energy cost score per plan.
 
     `intent` is the user's intent in plain words. `plans` is a list of plans as
     produced by generate_deployment_plans (or the {"plans": [...]} dict itself);

@@ -52,7 +52,7 @@ Keep the feedback to the user concise.
    - The sub-agent returns a JSON object mapping spatial roles to canonical zone IDs, plus ranked alternatives and a rationale.
    - If the sub-agent returns ambiguous candidates, surface them to the user as a single multiple-choice question instead of asking for raw zone IDs.
    - Use the resolved zone IDs in step 3.
-5. Ask the user whether they would like to have the most balanced options between performance and energy consumption, or the best options for performance, or the best option for energy consumption.
+5. Ask the user whether they would like to have the most balanced options between latency and energy cost, or the best options for latency, or the best option for energy cost.
 6. Before calling `generate_deployment_plans(fixed_services, service_variants)`, convert the user-facing intent selections into the exact planner payload that the function expects.
 
    - The values already shown to the user are the source of truth: extract the actual object-type selections and the actual zone selections from those resolved intent values. If the intent was resolved by the `gate-spatial-reasoning` sub-agent, use the resolved zone IDs.
@@ -105,20 +105,10 @@ Background rule: build the full canonical set internally from the actual selecte
 
 - For each service in a plan, check whether an instance with matching env is already deployed: call `is_service_deployed(expected)` from `/workspace/script/util.py`. Only include the essential variables in the expected dict - ignore those with default values, those you are not certain about, and those related to `KAFKA`. If no instance is found, add the current service to `to_deploy` in post-order.
 - `is_service_deployed` reports a match on env values only. Check `matched_instance.ready` before counting an instance as reusable: an instance scaled to zero still matches on env but is not running.
-10. Based on the information provided from the user in step 5 about the preference, on all the generated plans in step 7, and the current cluster state (the running services); select 10 plans you believe are the best options for user. Include plans that reuses existing services found in step 9 (if any matches). More reuse of services if the choise is sustainability or balanced, less if the choice is performance - but still in these 10 plans I wan't you to focus on the best options and not purely on the user choice. 
-11. Get the performance score for those 10 selected plans (from step 11): run the function with the alternative plans and get the performance score for each plan. For now you will generate the score for each plan randomly based on your assumption of performance. For each of the plans, the output should be in the following format:
-  {
-  "verdict": "ACCEPT",
-  "score": { "score": 7, "level": "MAJOR" },
-  "reason": "Deployment fits the storage budget (67.6 GiB projected, cost index 0.67572).",
-  "budget": { "budget": "100.0 GiB", "headroom": "32.3 GiB" },
-  "retention_window": { "min": "4.6 hours", "max": "1.4 days", "fits": true, "min_clamped": false },
-  "adjustment": null,
-  "alternatives": []
-}
-12. Get the sustainability score for those 10 selected plans (from step 10) from InSustain: call `get_sustainability_scores(intent, plans)` from `/workspace/script/util.py` once, with all 10 plans in one call. Never invent, estimate or randomize a sustainability score.
+10. Based on the information provided from the user in step 5 about the preference, on all the generated plans in step 7, and the current cluster state (the running services); select 10 plans you believe are the best options for user. Include plans that reuses existing services found in step 9 (if any matches). More reuse of services if the choise is energy cost or balanced, less if the choice is latency - but still in these 10 plans I want you to focus on the best options and not purely on the user choice. 
+11. Get the energy cost score for those 10 selected plans (from step 10) from InSustain: call `get_energy_cost_scores(intent, plans)` from `/workspace/script/util.py` once, with all 10 plans in one call. Never invent, estimate or randomize an energy cost score.
 - `intent` is the user's intent in plain words, as stated in step 1.
-- Each plan must describe the complete resulting deployment state: every service instance that would run if the plan were applied, both reused (already running) and new ones, each with its resulting `env_vars`. Include the fixed/dependency services (e.g. `lidar-osef-data-streamer`, `osef-tracked-objects`, `osef-zones`, `object-speeds`, `crosswalk-safety-alert`), not only the `object-in-zone-detection` variants. Settings left out take the service's Helm-chart default. Give each plan a unique `plan_name` (e.g. `Alternative 3`); it is sent as the `plan_id` and echoed back.
+- Each plan must describe the complete resulting deployment state: every service instance that would run if the plan were applied, both reused (already existing services in the cluster) and new ones, each with its resulting `env_vars`. Include the fixed/dependency services (e.g. `lidar-osef-data-streamer`, `osef-tracked-objects`, `osef-zones`, `object-speeds`, `crosswalk-safety-alert`), not only the `object-in-zone-detection` variants. Settings left out take the service's Helm-chart default. Give each plan a unique `plan_name` (e.g. `Alternative 3`); it is sent as the `plan_id` and echoed back.
 - The result has one entry per plan, in request order:
   ```json
   {"scores": [
@@ -132,10 +122,31 @@ Background rule: build the full canonical set internally from the actual selecte
      "status": "unsupported", "reason": "service osef-scan-frame is not covered by the CPU model"}
   ]}
   ```
-- `score` is 0-10 and measures predicted CPU demand: 0 = no CPU demand, 10 = demand equal to the full reference CPU capacity over the window. **Lower is more sustainable.**
+- `score` is 0-10 and measures predicted CPU demand: 0 = no CPU demand, 10 = demand equal to the full reference CPU capacity over the window. **Lower means lower energy cost.**
 - `status`: `ok` = fully modelled; `limited` = scored, but `reason` names what the model could not see or assumed - show that reason to the user; `unsupported` = not scored (`score` is null, never treat it as 0) - say so and give the reason.
-- If the call fails (e.g. an `ApiError`), report the error to the user and continue without sustainability scores; do not fall back to made-up values.
-13. Based on the user preference stated in step 7: If they want the best option for performance, select the three plans with the highest performance scores. If they want the best option for sustainability, select the three plans with the lowest InSustain sustainability scores (lowest CPU demand; plans with status `unsupported` rank last). If they did not have a preference, suggestion the three best plans overall and ask them to select one of the alternatives to proceed. Show the user the performance and sustainability scores for each alternative plan, and ask them to select one of the alternatives to proceed. Show both the sustainability and performance scores, and the amount of services it reuses for each of the alternatives. For sustainability, show the InSustain score (0-10, lower is better), the predicted CPU demand (`cpu_demand.value` CPU-seconds over `cpu_demand.window_seconds`), and the status/reason when it is not `ok`.
+- If the call fails (e.g. an `ApiError`), report the error to the user and continue without energy cost scores; do not fall back to made-up values.
+12. Get the latency score for those 10 selected plans (from step 10) from inStorage: call `evaluate_plans(plans, intent)` from `/workspace/script/instorage.py` once, with all 10 plans in one call. Never invent, estimate or randomize a latency score.
+- `intent` is the user's intent in plain words, as stated in step 1.
+- Each plan is `{"plan_id": "Alternative 3", "services": [...]}`, using the same `plan_id` you use for the energy cost call in step 11. Each service is `{"service_name", "action", "instance_name"}`:
+  - `action` is `new_instance` for a service that will be deployed, `use_existing` for a running instance reused as is (found in step 9), or `update_existing` for a running instance that will be redeployed with new env.
+  - `instance_name` is required for `use_existing` and `update_existing`, and left out for `new_instance`.
+  - List every service of the plan, the fixed/dependency services included.
+- At most 10 plans per call.
+- The result has one entry per plan under `alternatives`, matched to your plans by `alternative_id` (its `plan_id` is a server-generated id; ignore it):
+  ```json
+  {"alternatives": [
+    {"alternative_id": "Alternative 3",
+     "verdict": "ACCEPT",
+     "score": {"score": 7, "level": "MAJOR"},
+     "report": {
+       "reason": "Whole deployment fits: ... SEVERE-latency topics: [...]",
+       "budget": {"budget": "100.0 GiB", "headroom": "100.0 GiB"},
+       "retention_window": {"min": "1.0 hours", "max": "7.0 days", "fits": true, "min_clamped": false}}}
+  ]}
+  ```
+- The latency score of a plan is `score.score`, with `score.level`. Show `verdict`, and show `report.reason` when the verdict is not `ACCEPT`.
+- If the call fails (e.g. an `ApiError`), report the error to the user and continue without latency scores; do not fall back to made-up values.
+13. Based on the user preference stated in step 7: If they want the best option for latency, select the three plans with the highest latency scores. If they want the best option for energy cost, select the three plans with the lowest InSustain energy cost scores (lowest CPU demand; plans with status `unsupported` rank last). If the user did not have a preference, suggestion the three best plans overall and ask them to select one of the alternatives to proceed. Show the user the latency and energy cost scores for each alternative plan, and ask them to select one of the alternatives to proceed. Show both the energy cost and latency scores, and the amount of services it reuses for each of the alternatives. For the energy cost, show the InSustain score (0-10, lower is better), the predicted CPU demand (`cpu_demand.value` CPU-seconds over `cpu_demand.window_seconds`), and the status/reason when it is not `ok`.
 14. Show to-be-deployed lists of services, then ask: `Proceed with deployment? (yes/no)`. 
 15. If confirmed, deploy each service in order with `create_instance(service_name, env_vars=...)`. Do not hand-write `POST /instances`. If the selected plan includes the reuse of existing services, re-deploy these services.
 16. Stop on first failure and return partial results.
@@ -271,7 +282,7 @@ Rules:
 
 ## Predefined Python Utilities
 
-Use these functions from `/workspace/script/util.py` whenever applicable. Do not read this file directly; everything you need is documented below.
+Use these functions from `/workspace/script/util.py` (and `evaluate_plans` from `/workspace/script/instorage.py`) whenever applicable. Do not read these files directly; everything you need is documented below.
 
 Import example:
 
@@ -288,7 +299,8 @@ from util import create_instance
 from util import update_instance
 from util import delete_instance
 from util import get_health
-from util import get_sustainability_scores
+from util import get_energy_cost_scores
+from instorage import evaluate_plans
 ```
 
 ### Which API call function for which endpoint
@@ -303,7 +315,8 @@ from util import get_sustainability_scores
 | `POST /instances` | `create_instance(service_name, ...)` |
 | `PUT /instances/{instance_name}` | `update_instance(instance_name, ...)` |
 | `DELETE /instances/{instance_name}` | `delete_instance(instance_name)` |
-| InSustain `POST /api/ml/predict` | `get_sustainability_scores(intent, plans)` |
+| InSustain `POST /api/ml/predict` | `get_energy_cost_scores(intent, plans)` |
+| inStorage `POST /api/v1/recommendations` | `evaluate_plans(plans, intent)` (in `instorage.py`) |
 
 You never choose, and never need to know, which API you are talking to. The
 endpoint and its credentials are resolved from the environment by `util.py`:
@@ -547,11 +560,11 @@ Purpose:
 
 - Pre-flight check via `GET /health`. Returns `{"status": "ok"}`.
 
-#### `get_sustainability_scores(intent: str, plans: list) -> dict`
+#### `get_energy_cost_scores(intent: str, plans: list) -> dict`
 
 Purpose:
 
-- Score deployment plans for sustainability via InSustain `POST /api/ml/predict`. The InSustain URL and credentials come from the environment, like the k8s-manager ones.
+- Score deployment plans for energy cost via InSustain `POST /api/ml/predict`. The InSustain URL and credentials come from the environment, like the k8s-manager ones.
 - Send all plans in one call; one score comes back per plan, in request order.
 
 Input:
@@ -569,5 +582,33 @@ Output:
 ]}
 ```
 
-- `score`: 0-10, predicted CPU demand relative to the reference capacity. Lower is more sustainable. `null` when `status` is `unsupported`.
+- `score`: 0-10, predicted CPU demand relative to the reference capacity. Lower means lower energy cost. `null` when `status` is `unsupported`.
 - `status`: `ok`, `limited` (scored; `reason` says what was not modelled) or `unsupported` (not scored).
+
+#### `evaluate_plans(plans: list, intent: str) -> dict` (in `instorage.py`)
+
+Purpose:
+
+- Score deployment plans for latency via inStorage `POST /api/v1/recommendations`. The inStorage URL comes from the environment (`INSTORAGE_URL`); it sends no credentials. inStorage is only reachable over the VPN.
+- Send all plans in one call (at most 10); one result comes back per plan.
+- Looks up each service's `KAFKA_DEST_TOPIC` from the k8s-manager catalogue itself; never pass topics.
+
+Input:
+
+- `plans`: list of `{"plan_id", "services"}`. Each service is `{"service_name", "action", "instance_name"}`, with `action` one of `new_instance`, `use_existing`, `update_existing`. `instance_name` is required unless `action` is `new_instance`. A missing `action` means `new_instance`.
+- `intent`: the user's intent in plain words.
+
+Output:
+
+```json
+{"objective": "PLAN_DEPLOYMENT", "intent": "...",
+ "alternatives": [
+  {"alternative_id": "Alternative 1", "plan_id": "<server id>",
+   "verdict": "ACCEPT", "score": {"score": 7, "level": "MAJOR"},
+   "report": {"reason": "...", "budget": {"budget": "100.0 GiB", "headroom": "100.0 GiB"},
+              "retention_window": {"min": "1.0 hours", "max": "7.0 days", "fits": true, "min_clamped": false}}}
+ ]}
+```
+
+- Match results to your plans by `alternative_id`, not `plan_id`.
+- Raises `ValueError` before sending if a plan has no services, an unknown `action`, or a reuse without `instance_name`; fix the plan and call again.

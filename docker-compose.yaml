@@ -25,6 +25,9 @@ services:
       - INSUSTAIN_USERNAME=${INSUSTAIN_USERNAME}
       - INSUSTAIN_PASSWORD=${INSUSTAIN_PASSWORD}
       - INSUSTAIN_ADMIN_KEY=${INSUSTAIN_ADMIN_KEY}
+      # inStorage performance scoring (POST /api/v1/recommendations). No auth;
+      # reachable only over the VPN.
+      - INSTORAGE_URL=${INSTORAGE_URL:-http://10.13.14.16:30501}
     volumes:
       - ./workspace:/workspace
       - ./logs:/logs
