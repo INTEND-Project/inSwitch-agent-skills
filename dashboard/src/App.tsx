@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { ReactNode, isValidElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactDiffViewer, { DiffMethod } from 'react-diff-viewer-continued';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { prism } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import ReactFlow, {
@@ -15,6 +16,8 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 import logo from './assets/intend-black.svg';
 import ObservabilityView from './components/observability/ObservabilityView';
+import { ActivityStatus, ActivityStep, parseLogRecord, toActivity } from './utils/activity';
+// import { EMISSIONS_SCOPE_NOTE, formatEmissions } from './utils/emissions';
 
 const configuredBase = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.trim();
 const AGENT_BASE = configuredBase && configuredBase.length > 0
@@ -30,6 +33,8 @@ type Message = {
   createdAt: string;
   traceId?: string;
   skillRevisions?: SkillRevision[];
+  steps?: ActivityStep[];
+  // emissionsKg?: number;
 };
 
 type SkillRevision = {
@@ -51,8 +56,7 @@ type GraphNodeData = {
 };
 
 const buildNodeClass = (kind: GraphKind, highlighted?: boolean, label?: string) =>
-  `graph-node ${kind}${label === 'supervisor' ? ' supervisor' : ''}${
-    highlighted ? ' highlighted' : ''
+  `graph-node ${kind}${label === 'supervisor' ? ' supervisor' : ''}${highlighted ? ' highlighted' : ''
   }`;
 
 const normalizeCodeLanguage = (className?: string) => {
@@ -117,6 +121,12 @@ const App: React.FC = () => {
   const [messages, setMessages] = useState<Message[]>(initialMessages);
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
+  // Live progress of the request in flight, built from /logs/stream events
+  // tagged with its request_id.
+  const [liveSteps, setLiveSteps] = useState<ActivityStep[]>([]);
+  const [liveStatus, setLiveStatus] = useState<ActivityStatus | null>(null);
+  const activeRequestId = useRef<string | null>(null);
+  const liveStepsRef = useRef<ActivityStep[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [logStatus, setLogStatus] = useState<'connected' | 'disconnected'>('disconnected');
@@ -161,38 +171,36 @@ const App: React.FC = () => {
     (content: string, className: string) => (
       <div className={className}>
         <ReactMarkdown
+          // singleTilde off: "~5 ms" means "about", not strikethrough.
+          remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
           components={{
-            code({ inline, className: codeClassName, children, ...props }: any) {
-              if (inline) {
-                return (
-                  <code className={codeClassName} {...props}>
-                    {children}
-                  </code>
-                );
-              }
+            table({ children }) {
+              return (
+                <div className="markdown-table">
+                  <table>{children}</table>
+                </div>
+              );
+            },
+            // Fenced blocks arrive as <pre><code>; inline code has no <pre> and
+            // keeps the default <code>. (react-markdown v9 removed `inline`.)
+            pre({ children }) {
+              const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
+                ? children.props
+                : null;
+              const language = normalizeCodeLanguage(codeProps?.className);
 
-              const language = normalizeCodeLanguage(codeClassName);
-              const text = String(children).replace(/\n$/, '');
-
-              if (!language) {
-                return (
-                  <pre>
-                    <code className={codeClassName} {...props}>
-                      {children}
-                    </code>
-                  </pre>
-                );
+              if (!codeProps || !language) {
+                return <pre>{children}</pre>;
               }
 
               return (
                 <SyntaxHighlighter
-                  PreTag="div"
                   language={language}
                   style={prism}
                   wrapLongLines
-                  customStyle={{ margin: 0, borderRadius: '0.75rem', padding: '0.75rem 0.85rem' }}
+                  customStyle={{ margin: '0.5rem 0', borderRadius: '0.75rem', padding: '0.75rem 0.85rem' }}
                 >
-                  {text}
+                  {String(codeProps.children).replace(/\n$/, '')}
                 </SyntaxHighlighter>
               );
             }
@@ -213,7 +221,7 @@ const App: React.FC = () => {
 
   useEffect(() => {
     scrollToBottom();
-  }, [messages, scrollToBottom]);
+  }, [messages, liveSteps, liveStatus, scrollToBottom]);
 
   useEffect(() => {
     const node = logListRef.current;
@@ -303,10 +311,10 @@ const App: React.FC = () => {
         prev.map((node) =>
           node.id === id
             ? {
-                ...node,
-                data: { ...node.data, highlighted: true },
-                className: buildNodeClass(node.data.kind, true, node.data.label)
-              }
+              ...node,
+              data: { ...node.data, highlighted: true },
+              className: buildNodeClass(node.data.kind, true, node.data.label)
+            }
             : node
         )
       );
@@ -319,10 +327,10 @@ const App: React.FC = () => {
           prev.map((node) =>
             node.id === id
               ? {
-                  ...node,
-                  data: { ...node.data, highlighted: false },
-                  className: buildNodeClass(node.data.kind, false, node.data.label)
-                }
+                ...node,
+                data: { ...node.data, highlighted: false },
+                className: buildNodeClass(node.data.kind, false, node.data.label)
+              }
               : node
           )
         );
@@ -339,10 +347,10 @@ const App: React.FC = () => {
         prev.map((edge) =>
           edge.id === id
             ? {
-                ...edge,
-                data: { ...edge.data, highlighted: true },
-                className: 'graph-edge highlighted'
-              }
+              ...edge,
+              data: { ...edge.data, highlighted: true },
+              className: 'graph-edge highlighted'
+            }
             : edge
         )
       );
@@ -355,10 +363,10 @@ const App: React.FC = () => {
           prev.map((edge) =>
             edge.id === id
               ? {
-                  ...edge,
-                  data: { ...edge.data, highlighted: false },
-                  className: 'graph-edge'
-                }
+                ...edge,
+                data: { ...edge.data, highlighted: false },
+                className: 'graph-edge'
+              }
               : edge
           )
         );
@@ -521,6 +529,16 @@ const App: React.FC = () => {
       if (!event.data) return;
       setLogs((prev) => [...prev, event.data]);
       handleStructuredLog(event.data);
+
+      const record = parseLogRecord(event.data);
+      if (!record || !activeRequestId.current) return;
+      if (record.request_id !== activeRequestId.current) return;
+      const { step, status } = toActivity(record);
+      if (step) {
+        liveStepsRef.current = [...liveStepsRef.current, step];
+        setLiveSteps(liveStepsRef.current);
+      }
+      if (status) setLiveStatus(status);
     };
 
     return () => {
@@ -548,11 +566,17 @@ const App: React.FC = () => {
     pushMessage(userMessage);
     setIsSending(true);
 
+    const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    activeRequestId.current = requestId;
+    liveStepsRef.current = [];
+    setLiveSteps([]);
+    setLiveStatus(null);
+
     try {
       const response = await fetch(API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ input: trimmed })
+        body: JSON.stringify({ input: trimmed, request_id: requestId })
       });
 
       if (!response.ok) {
@@ -563,6 +587,7 @@ const App: React.FC = () => {
         response?: string;
         trace_id?: string;
         skill_revisions?: unknown;
+        // emissions_kg?: number | null;
       };
       const agentText = json.response ?? 'No response received.';
       const skillRevisions = normalizeSkillRevisions(json.skill_revisions);
@@ -573,7 +598,9 @@ const App: React.FC = () => {
         text: agentText,
         createdAt: new Date().toISOString(),
         traceId: typeof json.trace_id === 'string' ? json.trace_id : undefined,
-        skillRevisions: skillRevisions.length > 0 ? skillRevisions : undefined
+        skillRevisions: skillRevisions.length > 0 ? skillRevisions : undefined,
+        steps: liveStepsRef.current.length > 0 ? liveStepsRef.current : undefined,
+        // emissionsKg: typeof json.emissions_kg === 'number' ? json.emissions_kg : undefined
       });
     } catch (err) {
       console.error(err);
@@ -585,9 +612,31 @@ const App: React.FC = () => {
         createdAt: new Date().toISOString()
       });
     } finally {
+      activeRequestId.current = null;
+      liveStepsRef.current = [];
+      setLiveSteps([]);
+      setLiveStatus(null);
       setIsSending(false);
     }
   };
+
+  const renderSteps = (steps: ActivityStep[]) => (
+    <ol className="activity-steps">
+      {steps.map((step) => (
+        <li key={step.id} className={`activity-step activity-${step.kind}`}>
+          <span className="activity-agent">{step.agent}</span>
+          {step.detail ? (
+            <details className="activity-more">
+              <summary className="activity-text">{step.text}</summary>
+              {renderMarkdown(step.detail, 'markdown-content activity-text')}
+            </details>
+          ) : (
+            <span className="activity-text">{step.text}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {
@@ -626,12 +675,12 @@ const App: React.FC = () => {
     const headers =
       rawHeaders && typeof rawHeaders === 'object'
         ? Object.entries(rawHeaders as Record<string, unknown>).reduce<Record<string, string>>(
-            (acc, [key, val]) => {
-              acc[key] = String(val);
-              return acc;
-            },
-            {}
-          )
+          (acc, [key, val]) => {
+            acc[key] = String(val);
+            return acc;
+          },
+          {}
+        )
         : {};
 
     return {
@@ -1139,9 +1188,22 @@ const App: React.FC = () => {
                       </div>
                       {message.role === 'agent' ? (
                         <>
+                          {message.steps && (
+                            <details className="activity-details">
+                              <summary>
+                                {message.steps.length} step{message.steps.length === 1 ? '' : 's'}
+                              </summary>
+                              {renderSteps(message.steps)}
+                            </details>
+                          )}
                           {renderMarkdown(message.text, 'markdown-content message-markdown-content')}
                           {(message.traceId || message.skillRevisions) && (
                             <div className="message-actions">
+                              {/* {message.emissionsKg !== undefined && (
+                                <span className="message-emissions" title={EMISSIONS_SCOPE_NOTE}>
+                                  {formatEmissions(message.emissionsKg)}
+                                </span>
+                              )} */}
                               {message.traceId && (
                                 <button
                                   type="button"
@@ -1172,6 +1234,23 @@ const App: React.FC = () => {
                     </div>
                   </div>
                 ))}
+                {isSending && (
+                  <div className="message-row agent">
+                    <div className="message-bubble activity-bubble" aria-live="polite">
+                      {renderSteps(liveSteps)}
+                      <div className="activity-status">
+                        <span className="activity-spinner" />
+                        {liveStatus ? (
+                          <span>
+                            <strong>{liveStatus.agent}</strong> {liveStatus.text}
+                          </span>
+                        ) : (
+                          <span>Sending…</span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
               {error && <div className="error-banner">{error}</div>}
             </section>
