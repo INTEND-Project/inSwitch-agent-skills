@@ -939,6 +939,39 @@ body {
   border-radius: 0;
 }
 
+.markdown-table {
+  margin: 0.6rem 0;
+  overflow-x: auto;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 0.75rem;
+}
+
+.markdown-table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  line-height: 1.4;
+}
+
+.markdown-table th,
+.markdown-table td {
+  min-width: 5rem;
+  padding: 0.45rem 0.7rem;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  text-align: left;
+  vertical-align: top;
+}
+
+.markdown-table th {
+  background: rgba(15, 23, 42, 0.05);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.markdown-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .message-markdown-content {
   font-size: 0.95rem;
 }

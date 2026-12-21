@@ -461,7 +461,7 @@ def _compact_tool_output(result: Any) -> Any:
     Large plan sets and real k8s-manager catalogue/status payloads can exceed
     the model context window when fed back during tool follow-up calls.
 
-    Lists are reduced field-by-field first and only then shortened. 
+    Lists are reduced field-by-field first and only then shortened.
     Whenever entries are left out, the count is reported in ``summary``.
     """
     if not isinstance(result, dict):
@@ -505,8 +505,7 @@ def _compact_tool_output(result: Any) -> Any:
             text[:head]
             + f"\n\n... [{dropped} characters dropped; {key} was {len(text)} "
             "characters. Print less: select the fields you need, or print one "
-            "item at a time.] ...\n\n"
-            + text[-tail:]
+            "item at a time.] ...\n\n" + text[-tail:]
         )
         summary[f"{key}_truncated_chars"] = dropped
 
@@ -553,6 +552,7 @@ def _compact_tool_output(result: Any) -> Any:
 
     return compact
 
+
 # ---------------------------------------------------------------------------
 # Response parsing helpers (no state — kept as module-level functions)
 # ---------------------------------------------------------------------------
@@ -568,7 +568,7 @@ def _extract_tool_calls(response: Any) -> List[Any]:
 
 def _is_reasoning_model(model: str) -> bool:
     name = model.lower()
-    return name.startswith(("gpt-5", "o1", "o3", "o4"))
+    return name.startswith(("gpt-5", "gpt-6", "o1", "o3", "o4"))
 
 
 def _extract_reasoning(response: Any, *, include_messages: bool) -> List[str]:

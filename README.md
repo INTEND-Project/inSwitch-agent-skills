@@ -69,7 +69,7 @@ Main agent API methods:
   - Response: live SSE log stream for UI/observability
 
 Notes:
-- `OPENAI_MODEL` is optional (default: `gpt-5.4-mini`).
+- `OPENAI_MODEL` is optional (default: `gpt-6-sol`).
 - Logs are written to `logs/YYYY-MM-DD.log` when using compose mounts.
 
 ## 3) Run Dashboard Locally

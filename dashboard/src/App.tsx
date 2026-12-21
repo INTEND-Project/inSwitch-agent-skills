@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { ReactNode, isValidElement, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ReactDiffViewer, { DiffMethod } from 'react-diff-viewer-continued';
 import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { prism } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import ReactFlow, {
@@ -170,38 +171,36 @@ const App: React.FC = () => {
     (content: string, className: string) => (
       <div className={className}>
         <ReactMarkdown
+          // singleTilde off: "~5 ms" means "about", not strikethrough.
+          remarkPlugins={[[remarkGfm, { singleTilde: false }]]}
           components={{
-            code({ inline, className: codeClassName, children, ...props }: any) {
-              if (inline) {
-                return (
-                  <code className={codeClassName} {...props}>
-                    {children}
-                  </code>
-                );
-              }
+            table({ children }) {
+              return (
+                <div className="markdown-table">
+                  <table>{children}</table>
+                </div>
+              );
+            },
+            // Fenced blocks arrive as <pre><code>; inline code has no <pre> and
+            // keeps the default <code>. (react-markdown v9 removed `inline`.)
+            pre({ children }) {
+              const codeProps = isValidElement<{ className?: string; children?: ReactNode }>(children)
+                ? children.props
+                : null;
+              const language = normalizeCodeLanguage(codeProps?.className);
 
-              const language = normalizeCodeLanguage(codeClassName);
-              const text = String(children).replace(/\n$/, '');
-
-              if (!language) {
-                return (
-                  <pre>
-                    <code className={codeClassName} {...props}>
-                      {children}
-                    </code>
-                  </pre>
-                );
+              if (!codeProps || !language) {
+                return <pre>{children}</pre>;
               }
 
               return (
                 <SyntaxHighlighter
-                  PreTag="div"
                   language={language}
                   style={prism}
                   wrapLongLines
-                  customStyle={{ margin: 0, borderRadius: '0.75rem', padding: '0.75rem 0.85rem' }}
+                  customStyle={{ margin: '0.5rem 0', borderRadius: '0.75rem', padding: '0.75rem 0.85rem' }}
                 >
-                  {text}
+                  {String(codeProps.children).replace(/\n$/, '')}
                 </SyntaxHighlighter>
               );
             }

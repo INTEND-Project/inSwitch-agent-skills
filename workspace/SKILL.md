@@ -41,8 +41,6 @@ Keep the feedback to the user concise.
 - `possible_values` outranks anything you see on a running instance. Other instances legitimately run with values outside their published list - `KAFKA_DEST_BOOTSTRAP_SERVER=localhost:19092` is a per-pod sidecar address, correct for those services and wrong for a new one. Copying it points the new instance at a broker that does not exist for it.
 - Match the catalogue's casing character for character. Zone IDs are mixed-case (`C5_w`, `L1_n_ws`, `L10_all_e`) and the services compare them literally, so `C5_W` is a different, non-existent zone. Never upper-case or lower-case a published value.
 - Respect the declared `type`. `OBJECT_TYPE_FILTER` and `ZONES_OF_INTEREST` are `type: list`: pass a real list such as `["PERSON"]` or `["L1_n_ws", "L2_n_s"]`. A bare `PERSON`, or a comma-joined `L1_n_ws,L2_n_s`, is not a list. The helper functions encode lists correctly for the API, so hand them the list and do not pre-format it.
-
-
 4. **Spatial reasoning (conditional).** If the user intent does NOT contain canonical zone IDs (matching `^[LCISBE]+\d+_`) AND the selected service(s) accept zone-typed env vars (e.g. `FROM_ZONE`, `TO_ZONE`, `CROSSWALK_ZONE`, `APPROACH_ZONES`, `ZONES_OF_INTEREST`), delegate to the `gate-spatial-reasoning` sub-agent.
 
    - Folder path to delegate to: exactly `gate-spatial-reasoning`. It sits
@@ -52,7 +50,7 @@ Keep the feedback to the user concise.
    - The sub-agent returns a JSON object mapping spatial roles to canonical zone IDs, plus ranked alternatives and a rationale.
    - If the sub-agent returns ambiguous candidates, surface them to the user as a single multiple-choice question instead of asking for raw zone IDs.
    - Use the resolved zone IDs in step 3.
-5. Ask the user whether they would like to have the most balanced options between latency and energy cost, or the best options for latency, or the best option for energy cost.
+5. Stop and ask the user their preference: whether they would like the deployment plans that balance energy cost and latency, or if they would like to either emphasise latency or energy cost (so 3 alternatives). 
 6. Before calling `generate_deployment_plans(fixed_services, service_variants)`, convert the user-facing intent selections into the exact planner payload that the function expects.
 
    - The values already shown to the user are the source of truth: extract the actual object-type selections and the actual zone selections from those resolved intent values. If the intent was resolved by the `gate-spatial-reasoning` sub-agent, use the resolved zone IDs.
@@ -101,11 +99,11 @@ Background rule: build the full canonical set internally from the actual selecte
   ```
 
 8. If there is only one valid plan, tell that to the user and proceed to step 10. If no valid plan exists because the required selected env values were never resolved, say so clearly and stop before suggesting a default scenario.
-9. Get the current cluster state, then compare the plans against it. Call `get_running_instances()` from `/workspace/script/util.py` first. Never assume or invent what is running, and never reuse a list of instances from an earlier turn: fetch it.
+9. Get the current cluster state, then compare the generated plans in step 7 against it. Call `get_running_instances()` from `/workspace/script/util.py` first. Never assume or invent what is running, and never reuse a list of instances from an earlier turn: fetch it.
 
-- For each service in a plan, check whether an instance with matching env is already deployed: call `is_service_deployed(expected)` from `/workspace/script/util.py`. Only include the essential variables in the expected dict - ignore those with default values, those you are not certain about, and those related to `KAFKA`. If no instance is found, add the current service to `to_deploy` in post-order.
+- For each service in a plan, check whether an instance with matching env is already deployed: call `is_service_deployed(expected)` from `/workspace/script/util.py`. Only include the essential variables in the expected dict - ignore those with default values, those you are not certain about, and those related to `KAFKA`.
 - `is_service_deployed` reports a match on env values only. Check `matched_instance.ready` before counting an instance as reusable: an instance scaled to zero still matches on env but is not running.
-10. Based on the information provided from the user in step 5 about the preference, on all the generated plans in step 7, and the current cluster state (the running services); select 10 plans you believe are the best options for user. Include plans that reuses existing services found in step 9 (if any matches). More reuse of services if the choise is energy cost or balanced, less if the choice is latency - but still in these 10 plans I want you to focus on the best options and not purely on the user choice. 
+10. Provide the user with 10 deployment plan options: Based on the information provided from the user in step 5 about their preference, on all the generated plans in step 7, and the current cluster state (the running services); select 10 plans you believe are the best options for user. Tell the user how you came to this selection. Include plans that reuses existing services found in step 9 (if any matches). More reuse of services if the choise is energy cost or balanced, less if the choice is latency. 
 11. Get the energy cost score for those 10 selected plans (from step 10) from InSustain: call `get_energy_cost_scores(intent, plans)` from `/workspace/script/util.py` once, with all 10 plans in one call. Never invent, estimate or randomize an energy cost score.
 - `intent` is the user's intent in plain words, as stated in step 1.
 - Each plan must describe the complete resulting deployment state: every service instance that would run if the plan were applied, both reused (already existing services in the cluster) and new ones, each with its resulting `env_vars`. Include the fixed/dependency services (e.g. `lidar-osef-data-streamer`, `osef-tracked-objects`, `osef-zones`, `object-speeds`, `crosswalk-safety-alert`), not only the `object-in-zone-detection` variants. Settings left out take the service's Helm-chart default. Give each plan a unique `plan_name` (e.g. `Alternative 3`); it is sent as the `plan_id` and echoed back.
@@ -210,7 +208,7 @@ Background rule: build the full canonical set internally from the actual selecte
 
 - intent decision result
 - selected initial service pool
-- ordered deployment plan
+- 10 deployment plans options with energy cost and latency scores
 - confirmation prompt
 - deployment result (including partial result on failure)
 

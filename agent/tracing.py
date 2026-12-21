@@ -28,7 +28,6 @@ import uuid
 from contextlib import contextmanager
 from typing import Any, Dict, Iterator, Optional
 
-
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
@@ -38,10 +37,13 @@ DB_PATH = os.getenv("TRACES_DB_PATH", "/logs/traces.db")
 # Pricing per 1M tokens. Adjust to current OpenAI pricing when needed.
 # Source: https://openai.com/api/pricing/
 PRICING: Dict[str, Dict[str, float]] = {
-    "gpt-5-mini":    {"input": 0.25,  "cached_input": 0.025, "output": 2.00},
-    "gpt-5":         {"input": 1.25,  "cached_input": 0.125, "output": 10.00},
-    "gpt-4o-mini":   {"input": 0.15,  "cached_input": 0.075, "output": 0.60},
-    "gpt-4o":        {"input": 2.50,  "cached_input": 1.25,  "output": 10.00},
+    "gpt-6-astra": {"input": 10.00, "cached_input": 1.00, "output": 50.00},
+    "gpt-6.1-terra": {"input": 10.00, "cached_input": 1.00, "output": 50.00},
+    "gpt-6-sol": {"input": 2.00, "cached_input": 0.20, "output": 10.00},
+    "gpt-5-mini": {"input": 0.25, "cached_input": 0.025, "output": 2.00},
+    "gpt-5": {"input": 1.25, "cached_input": 0.125, "output": 10.00},
+    "gpt-4o-mini": {"input": 0.15, "cached_input": 0.075, "output": 0.60},
+    "gpt-4o": {"input": 2.50, "cached_input": 1.25, "output": 10.00},
 }
 
 
@@ -136,6 +138,7 @@ def _insert_span(
 # ---------------------------------------------------------------------------
 # Public context managers
 # ---------------------------------------------------------------------------
+
 
 class _SpanHandle:
     """Handle returned by start_span / start_trace.
@@ -240,6 +243,7 @@ def start_span(
 # ---------------------------------------------------------------------------
 # Cost helper
 # ---------------------------------------------------------------------------
+
 
 def compute_llm_cost(model: str, usage: Any) -> float:
     """Compute USD cost from an OpenAI response.usage object.
